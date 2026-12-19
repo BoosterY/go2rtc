@@ -227,7 +227,7 @@ func (c *Conn) ReadCommand() (cmd uint32, data []byte, err error) {
 	if !ok {
 		return 0, nil, c.Error()
 	}
-	cmd = binary.LittleEndian.Uint32(buf)
+	cmd = binary.BigEndian.Uint32(buf) // as marshalCmd writes it
 	data = buf[4:]
 	return
 }
