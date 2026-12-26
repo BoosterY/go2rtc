@@ -1,0 +1,121 @@
+# home-nas: go2rtc + the open pan/tilt PRs (AlexxIT/go2rtc#2531, #2893) on each upstream release, as an image for
+# BoosterY/home-nas (home/docker-compose.yml). Branch home-nas = the last upstream release + the PR commits on top.
+# Daily: a new upstream release -> rebase the PR commits onto it, vet + test, build, push ghcr.io/boostery/go2rtc:<v>-ptz
+# (the official alexxit/go2rtc:<v> image with only the binary swapped), tag v<v>-ptz. A rebase conflict or both PRs
+# merged opens an issue; software-health in home-nas reads the open issues (health items of the monthly report).
+name: ptz
+
+on:
+  schedule:
+    - cron: "0 18 * * *"   # 02:00 Beijing
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild the current release even if its -ptz tag exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+  issues: write
+
+concurrency:
+  group: ptz
+  cancel-in-progress: false
+
+jobs:
+  ptz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: home-nas
+          fetch-depth: 0
+
+      - name: Upstream release and PR states
+        id: up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/AlexxIT/go2rtc.git
+          git fetch -q upstream --tags
+          latest=$(gh api repos/AlexxIT/go2rtc/releases/latest --jq .tag_name)
+          base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-ptz' HEAD)
+          m1=$(gh api repos/AlexxIT/go2rtc/pulls/2531 --jq .merged)
+          m2=$(gh api repos/AlexxIT/go2rtc/pulls/2893 --jq .merged)
+          echo "latest=$latest base=$base merged=$m1/$m2"
+          { echo "latest=$latest"; echo "base=$base"; echo "merged=$([ "$m1" = true ] && [ "$m2" = true ] && echo yes || echo no)"; } >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/${latest}-ptz" >/dev/null && [ "${{ inputs.force }}" != true ]; then
+            echo "skip=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Both PRs merged
+        if: steps.up.outputs.merged == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          t="云台 PR 已合并，可换回官方镜像"
+          gh issue list --state open --search "$t in:title" --json number --jq length | grep -qx 0 \
+            && gh issue create --title "$t" --body "AlexxIT/go2rtc#2531 and #2893 are merged upstream: home-nas can go back to alexxit/go2rtc (TODO.md)."
+          exit 0
+
+      - name: Rebase the PR commits onto the release
+        if: steps.up.outputs.skip == 'no' && steps.up.outputs.merged == 'no'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "home-nas bot"
+          git config user.email "85090719+BoosterY@users.noreply.github.com"
+          if [ "${{ steps.up.outputs.base }}" != "${{ steps.up.outputs.latest }}" ]; then
+            if ! git rebase --onto "${{ steps.up.outputs.latest }}" "${{ steps.up.outputs.base }}" home-nas; then
+              git rebase --abort || true
+              t="云台补丁接不上 ${{ steps.up.outputs.latest }}"
+              gh issue list --state open --search "$t in:title" --json number --jq length | grep -qx 0 \
+                && gh issue create --title "$t" --body "Rebasing the PR commits from ${{ steps.up.outputs.base }} onto ${{ steps.up.outputs.latest }} conflicts. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              exit 1
+            fi
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.up.outputs.skip == 'no' && steps.up.outputs.merged == 'no'
+        with:
+          go-version-file: go.mod
+
+      - name: Vet, test, build
+        if: steps.up.outputs.skip == 'no' && steps.up.outputs.merged == 'no'
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./...
+          mkdir -p ctx
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ctx/go2rtc .
+
+      - name: Image on the official one, only the binary swapped
+        if: steps.up.outputs.skip == 'no' && steps.up.outputs.merged == 'no'
+        run: |
+          set -euo pipefail
+          v=${{ steps.up.outputs.latest }}; v=${v#v}
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull -q "alexxit/go2rtc:$v"
+          digest=$(docker image inspect "alexxit/go2rtc:$v" --format '{{index .RepoDigests 0}}')
+          printf 'FROM %s\nCOPY go2rtc /usr/local/bin/go2rtc\nLABEL org.opencontainers.image.source=https://github.com/%s\nLABEL org.opencontainers.image.description="go2rtc %s + pan/tilt PRs #2531 #2893 (home-nas)"\n' \
+            "$digest" "${{ github.repository }}" "$v" > ctx/Dockerfile
+          img=ghcr.io/boostery/go2rtc:$v-ptz
+          docker build -q -t "$img" ctx
+          docker run --rm --entrypoint /usr/local/bin/go2rtc "$img" -version
+          docker push -q "$img"
+          echo "pushed $img $(docker image inspect "$img" --format '{{index .RepoDigests 0}}')" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push the branch and the tag
+        if: steps.up.outputs.skip == 'no' && steps.up.outputs.merged == 'no'
+        run: |
+          set -euo pipefail
+          git push -f origin home-nas
+          git tag -f "${{ steps.up.outputs.latest }}-ptz"
+          git push -f origin "refs/tags/${{ steps.up.outputs.latest }}-ptz"
