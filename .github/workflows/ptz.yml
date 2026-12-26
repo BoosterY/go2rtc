@@ -1,6 +1,6 @@
 # home-nas: go2rtc + the open pan/tilt PRs (AlexxIT/go2rtc#2531, #2893) on each upstream release, as an image for
 # BoosterY/home-nas (home/docker-compose.yml). Branch home-nas = the last upstream release + the PR commits on top.
-# Daily: a new upstream release -> rebase the PR commits onto it, vet + test, build, push ghcr.io/boostery/go2rtc:<v>-ptz
+# Daily: a new upstream release -> rebase the PR commits onto it, test, build, push ghcr.io/boostery/go2rtc:<v>-ptz
 # (the official alexxit/go2rtc:<v> image with only the binary swapped), tag v<v>-ptz. A rebase conflict or both PRs
 # merged opens an issue; software-health in home-nas reads the open issues (health items of the monthly report).
 name: ptz
@@ -87,12 +87,12 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Vet, test, build
+      # As upstream's go-test.yml: tests only (go vet fails on upstream's own pkg/bits, pkg/webrtc).
+      - name: Test, build
         if: steps.up.outputs.skip == 'no' && steps.up.outputs.merged == 'no'
         run: |
           set -euo pipefail
-          go vet ./...
-          go test ./...
+          go test ./... -timeout 60s
           mkdir -p ctx
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o ctx/go2rtc .
 
