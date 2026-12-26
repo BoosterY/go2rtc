@@ -109,7 +109,8 @@ jobs:
           img=ghcr.io/boostery/go2rtc:$v-ptz
           docker build -q -t "$img" ctx
           docker run --rm --entrypoint /usr/local/bin/go2rtc "$img" -version
-          docker push -q "$img"
+          # The first push of a new package is sometimes "denied" once (seen 2026-12-26); a retry goes through.
+          for i in 1 2 3; do docker push -q "$img" && break; [ $i = 3 ] && exit 1; sleep 20; done
           echo "pushed $img $(docker image inspect "$img" --format '{{index .RepoDigests 0}}')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Push the branch and the tag
