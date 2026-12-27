@@ -1,7 +1,6 @@
 package onvif
 
 import (
-	"context"
 	"html"
 	"maps"
 	"math"
@@ -9,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/internal/streams"
@@ -19,7 +17,7 @@ import (
 // ONVIF pan/tilt for sources that can move but speak no ONVIF themselves (the
 // Xiaomi cameras, via their MISS motor command). Continuous moves are turned into
 // a train of discrete motor steps until Stop -- or until maxMove, in case the
-// NVR never sends Stop (a dropped request must not leave the camera spinning).
+// NVR never sends Stop (streams.MaxMove: a dropped request must not leave the camera spinning).
 
 const (
 	opLeft  = 1
@@ -27,9 +25,6 @@ const (
 	opUp    = 3
 	opDown  = 4
 )
-
-// maxMove caps one ContinuousMove without a Stop.
-const maxMove = 10 * time.Second
 
 func initPTZ() {
 	onvif.PTZ = hasMotor
@@ -59,89 +54,26 @@ func hasMotor(name string) bool {
 	return false
 }
 
-func motor(name string, operation int) error {
-	if stream := streams.Get(name); stream != nil {
-		return stream.Motor(operation, streams.MotorHold)
-	}
-	return errNoStream
-}
-
 type ptzError string
 
 func (e ptzError) Error() string { return string(e) }
 
-const errNoStream = ptzError("onvif: ptz: stream not found")
-
-// move is one running ContinuousMove. The pointer identifies the owner: a
-// goroutine only removes its own entry, never a replacement's (see endMove).
-type move struct {
-	cancel context.CancelFunc
-}
-
-var (
-	moves   = map[string]*move{}
-	movesMu sync.Mutex
-)
-
-// stopMove cancels whatever move is running for the stream (Stop, or a new
-// ContinuousMove replacing the old one).
-func stopMove(name string) {
-	movesMu.Lock()
-	if m := moves[name]; m != nil {
-		m.cancel()
-		delete(moves, name)
-	}
-	movesMu.Unlock()
-}
-
-// endMove is the move goroutine's own cleanup. By the time it runs, a newer
-// ContinuousMove may already own the map entry, so only remove it if it is
-// still ours.
-func endMove(name string, m *move) {
-	movesMu.Lock()
-	if moves[name] == m {
-		delete(moves, name)
-	}
-	movesMu.Unlock()
-	m.cancel()
-}
-
 func isMoving(name string) bool {
-	movesMu.Lock()
-	defer movesMu.Unlock()
-	return moves[name] != nil
+	stream := streams.Get(name)
+	return stream != nil && stream.IsMoving()
 }
 
 func startMove(name string, x, y float64) {
-	stopMove(name)
-
-	ops, interval := motorSteps(x, y)
-	if len(ops) == 0 {
-		return
+	if stream := streams.Get(name); stream != nil {
+		ops, interval := motorSteps(x, y)
+		stream.StartMove(ops, interval)
 	}
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), maxMove)
-	m := &move{cancel: cancel}
-	movesMu.Lock()
-	moves[name] = m
-	movesMu.Unlock()
-
-	go func() {
-		defer endMove(name, m)
-		for {
-			for _, op := range ops {
-				if err := motor(name, op); err != nil {
-					log.Warn().Err(err).Str("stream", name).Msg("[onvif] ptz")
-					return
-				}
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(interval): // counts from the last step: the first one may wait for the camera to connect
-			}
-		}
-	}()
+func stopMove(name string) {
+	if stream := streams.Get(name); stream != nil {
+		stream.StopMove()
+	}
 }
 
 // motorSteps turns an ONVIF continuous velocity into the motor operations to

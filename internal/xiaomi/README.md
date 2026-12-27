@@ -77,6 +77,7 @@ These cameras sleep most of the time; the hub wakes them on request, so the firs
 Cameras with a motor turn over the stream's own session. If nobody is watching, the stream is started for the command and kept for 10 seconds.
 
 - `POST /api/xiaomi/motor?src=<stream>&operation=<1-4>`: one step left, right, up or down.
+- `POST /api/xiaomi/motor/move?src=<stream>&operation=<1-4>`: keep stepping that way (every 400 ms) until `POST /api/xiaomi/motor/stop?src=<stream>`, a new move, or 10 seconds. For a button held down in a page.
 - `GET /api/xiaomi/motor/position?src=<stream>`: where the camera points, `{"angle":54,"elevation":56}`, on the camera's own 1 to 101 scale.
 - `POST /api/xiaomi/motor/position?src=<stream>&angle=<1-101>&elevation=<1-101>`: turn there. go2rtc steps and reads the position back, so it also works on cameras that only step (C200), and stops within half a step.
 - `POST /api/xiaomi/motor/calibrate?src=<stream>`: the camera's own calibration, which turns it through its whole range.

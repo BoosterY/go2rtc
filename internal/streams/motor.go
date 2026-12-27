@@ -24,6 +24,9 @@ type motorState struct {
 	mu    sync.Mutex
 	cons  *probe.Probe
 	until time.Time
+
+	moveMu sync.Mutex
+	move   *move // the running continuous move (move.go)
 }
 
 // Motor moves the camera behind the stream one step over the session the stream

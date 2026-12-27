@@ -21,3 +21,25 @@ func TestMotorQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveQuery(t *testing.T) {
+	for _, c := range []struct {
+		handler http.HandlerFunc
+		method  string
+		query   string
+		want    int
+	}{
+		{apiMove, "POST", "src=none&operation=2", http.StatusNotFound},
+		{apiMove, "POST", "src=none&operation=0", http.StatusBadRequest},
+		{apiMove, "POST", "src=none", http.StatusBadRequest},
+		{apiMove, "GET", "src=none&operation=2", http.StatusMethodNotAllowed},
+		{apiStop, "POST", "src=none", http.StatusNotFound},
+		{apiStop, "GET", "src=none", http.StatusMethodNotAllowed},
+	} {
+		w := httptest.NewRecorder()
+		c.handler(w, httptest.NewRequest(c.method, "/api/xiaomi/motor/x?"+c.query, nil))
+		if w.Code != c.want {
+			t.Errorf("%s %s: status %d, want %d", c.method, c.query, w.Code, c.want)
+		}
+	}
+}

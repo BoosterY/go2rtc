@@ -1,7 +1,6 @@
 package onvif
 
 import (
-	"context"
 	"slices"
 	"testing"
 	"time"
@@ -61,36 +60,5 @@ func TestParseVelocity(t *testing.T) {
 	body = []byte(`<tt:Zoom x="0.7"/>`)
 	if x, y := parseVelocity(body); x != 0 || y != 0 {
 		t.Errorf("parseVelocity (zoom only) = %v, %v; want 0, 0", x, y)
-	}
-}
-
-func TestEndMoveKeepsReplacement(t *testing.T) {
-	const name = "test-end-move"
-	defer stopMove(name)
-
-	_, cancel1 := context.WithCancel(context.Background())
-	old := &move{cancel: cancel1}
-	movesMu.Lock()
-	moves[name] = old
-	movesMu.Unlock()
-
-	// A second ContinuousMove replaces the first one.
-	_, cancel2 := context.WithCancel(context.Background())
-	stopMove(name)
-	current := &move{cancel: cancel2}
-	movesMu.Lock()
-	moves[name] = current
-	movesMu.Unlock()
-
-	// The first goroutine finishes late: it must not remove its replacement.
-	endMove(name, old)
-	if !isMoving(name) {
-		t.Fatal("stale endMove removed the replacement move")
-	}
-
-	// The owner does remove its own entry.
-	endMove(name, current)
-	if isMoving(name) {
-		t.Fatal("endMove did not remove its own move")
 	}
 }

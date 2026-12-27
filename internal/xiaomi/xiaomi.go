@@ -51,6 +51,8 @@ func Init() {
 
 	api.HandleFunc("api/xiaomi", apiXiaomi)
 	api.HandleFunc("api/xiaomi/motor", apiMotor)
+	api.HandleFunc("api/xiaomi/motor/move", apiMove)
+	api.HandleFunc("api/xiaomi/motor/stop", apiStop)
 	api.HandleFunc("api/xiaomi/motor/position", apiPosition)
 	api.HandleFunc("api/xiaomi/motor/calibrate", apiCalibrate)
 	api.HandleFunc("api/xiaomi/motor/presets", apiPresets)
@@ -90,6 +92,48 @@ func apiMotor(w http.ResponseWriter, r *http.Request) {
 	if err := stream.Motor(op, hold); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// moveInterval is the time between two steps of a move: the fastest rate
+// proven on the camera (see onvif.motorSteps).
+const moveInterval = 400 * time.Millisecond
+
+// apiMove: POST /api/xiaomi/motor/move?src=<stream>&operation=<1 left|2 right|3 up|4 down>
+//
+// Keeps stepping in that direction until /api/xiaomi/motor/stop, a new move,
+// or 10 seconds (a button held down in a page: the release sends stop). The
+// request returns at once.
+func apiMove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	query := r.URL.Query()
+	var op int
+	if _, err := fmt.Sscan(query.Get("operation"), &op); err != nil || op < 1 || op > 4 {
+		http.Error(w, "operation must be 1 (left), 2 (right), 3 (up) or 4 (down)", http.StatusBadRequest)
+		return
+	}
+	stream := streams.Get(query.Get("src"))
+	if stream == nil {
+		http.Error(w, "stream not found", http.StatusNotFound)
+		return
+	}
+	stream.StartMove([]int{op}, moveInterval)
+}
+
+// apiStop: POST /api/xiaomi/motor/stop?src=<stream> ends a move (fine if none runs).
+func apiStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.Error(w, "POST only", http.StatusMethodNotAllowed)
+		return
+	}
+	stream := streams.Get(r.URL.Query().Get("src"))
+	if stream == nil {
+		http.Error(w, "stream not found", http.StatusNotFound)
+		return
+	}
+	stream.StopMove()
 }
 
 var log zerolog.Logger

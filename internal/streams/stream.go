@@ -15,6 +15,8 @@ type Stream struct {
 	mu        sync.Mutex
 	pending   atomic.Int32
 	motor     motorState
+	// motorStep replaces Motor for one step of a move (tests only).
+	motorStep func(op int) error
 }
 
 func NewStream(source any) *Stream {
