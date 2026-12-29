@@ -219,6 +219,12 @@ func (p *Producer) Calibrate() error {
 	return p.client.Calibrate()
 }
 
+// History: the SD card over this producer's session (history.go). The camera allows one session, so the card is
+// read over the session the stream already has, like the motor.
+func (p *Producer) History() (*History, error) {
+	return p.client.History()
+}
+
 // TimeToRTP convert time in milliseconds to RTP time
 func TimeToRTP(timeMS, clockRate uint64) uint32 {
 	return uint32(timeMS * clockRate / 1000)

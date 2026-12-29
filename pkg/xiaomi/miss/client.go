@@ -86,6 +86,9 @@ type Client struct {
 
 	motorMu  sync.Mutex  // one Position question at a time
 	motorRes chan []byte // motor replies (0x113), see readCommands
+
+	historyMu sync.Mutex
+	history   *History // SD card over RDT (history.go), opened on first use
 }
 
 const (

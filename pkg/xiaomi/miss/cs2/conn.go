@@ -54,6 +54,9 @@ type Conn struct {
 	cmdMu  sync.Mutex
 	cmdAck func()
 
+	rdtMu sync.Mutex
+	rdt   *RDT // channel 1 (rdt.go), nil until OpenRDT
+
 	done chan struct{} // closed when the worker exits
 }
 
@@ -124,6 +127,7 @@ func (c *Conn) worker() {
 		c.channels[2].Close()
 		close(c.done)
 	}()
+	// channel 1 (RDT) is closed through c.done: its readers select on it
 
 	var keepaliveTS time.Time
 
@@ -186,6 +190,9 @@ func (c *Conn) worker() {
 			_, _ = c.Conn.Write([]byte{magic, msgPong, 0, 0})
 		case msgPong, msgP2PRdyUDP, msgP2PRdyTCP, msgClose, msgCloseAck: // skip it
 		case msgDrwAck: // only for UDP
+			if c.rdtAcked(buf[:n]) {
+				break
+			}
 			if c.cmdAck != nil {
 				c.cmdAck()
 			}

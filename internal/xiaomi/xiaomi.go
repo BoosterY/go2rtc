@@ -56,6 +56,8 @@ func Init() {
 	api.HandleFunc("api/xiaomi/motor/position", apiPosition)
 	api.HandleFunc("api/xiaomi/motor/calibrate", apiCalibrate)
 	api.HandleFunc("api/xiaomi/motor/presets", apiPresets)
+	api.HandleFunc("api/xiaomi/history", apiHistory)
+	api.HandleFunc("api/xiaomi/history/file", apiHistoryFile)
 }
 
 // apiMotor: POST /api/xiaomi/motor?src=<stream>&operation=<1 left|2 right|3 up|4 down>
