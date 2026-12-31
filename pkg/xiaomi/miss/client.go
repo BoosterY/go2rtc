@@ -67,7 +67,7 @@ func NewClient(rawURL string) (*Client, error) {
 		return nil, err
 	}
 
-	err = login(conn, query.Get("client_public"), query.Get("sign"))
+	err = loginTimeout(conn, query.Get("client_public"), query.Get("sign"), loginWait)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -113,6 +113,26 @@ const (
 	cmdMotorRes          = 0x113
 	cmdEncoded           = 0x1001
 )
+
+// loginWait: how long the camera gets to answer the login. A camera once took the request and never answered
+// (2026-12-31, the TCP socket stayed up): the dial hung for 12 hours holding the stream's producer lock, and every
+// viewer, snapshot and history request after it waited behind it.
+const loginWait = 15 * time.Second
+
+// loginTimeout is login, but closes conn when there is no answer in time (that ends the blocked ReadCommand).
+func loginTimeout(conn Conn, clientPublic, sign string, wait time.Duration) error {
+	done := make(chan error, 1)
+	go func() { done <- login(conn, clientPublic, sign) }()
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-t.C:
+		_ = conn.Close() // the login goroutine ends with it (done is buffered)
+		return fmt.Errorf("miss: auth: no answer in %s", wait)
+	}
+}
 
 func login(conn Conn, clientPublic, sign string) error {
 	s := fmt.Sprintf(`{"public_key":"%s","sign":"%s","uuid":"","support_encrypt":0}`, clientPublic, sign)
